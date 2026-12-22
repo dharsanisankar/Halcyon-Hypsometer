@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2D Game</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <main class="game-shell">
+    <header class="game-header">
+      <div class="game-title-group">
+        <h1>2D Game</h1>
+        <span id="gameStatus" class="status-badge" data-state="ready">Ready</span>
+      </div>
+      <div class="game-controls">
+        <button id="toggleBtn" type="button">Start</button>
+        <button id="resetBtn" type="button">Reset</button>
+      </div>
+    </header>
+
+    <section class="canvas-wrapper" aria-label="Game area">
+      <canvas id="gameCanvas" width="800" height="500">
+        Your browser does not support the HTML5 canvas element.
+      </canvas>
+    </section>
+
+    <footer class="game-footer">
+      <span>Press <kbd>Enter</kbd> or <kbd>Space</kbd> to start/pause</span>
+      <span>Press <kbd>R</kbd> to reset</span>
+    </footer>
+  </main>
+
+  <script src="js/config.js" defer></script>
+  <script src="js/game.js" defer></script>
+  <script src="js/main.js" defer></script>
+</body>
+</html>
