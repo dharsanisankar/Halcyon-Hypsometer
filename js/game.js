@@ -19,7 +19,15 @@ class Game {
     this.state = config.STATES.READY;
 
     this.ocean = new OceanEnvironment(this.width, this.height, config);
-    this.player = new PlayerBoat(340, 432, -0.55);
+    this.player = new PlayerBoat(720, 810, -0.55);
+    this.camera = new Camera(
+      this.width,
+      this.height,
+      this.ocean.worldWidth,
+      this.ocean.worldHeight,
+      { smoothness: 6.5, lookAhead: 0.25, maxLookAhead: 44 }
+    );
+    this.camera.snapTo(this.player);
 
     this.keys = new Set();
     this.rafId = null;
@@ -116,6 +124,7 @@ class Game {
     this.keys.clear();
     this.ocean.reset();
     this.player.reset();
+    this.camera.snapTo(this.player);
     this.setState(this.config.STATES.RUNNING);
     this.render();
   }
@@ -130,9 +139,10 @@ class Game {
 
   _handlePointerDown(event) {
     const rect = this.canvas.getBoundingClientRect();
-    const x = ((event.clientX - rect.left) / rect.width) * this.width;
-    const y = ((event.clientY - rect.top) / rect.height) * this.height;
-    this.ocean.addRipple(x, y);
+    const sx = ((event.clientX - rect.left) / rect.width) * this.width;
+    const sy = ((event.clientY - rect.top) / rect.height) * this.height;
+    const world = this.camera.screenToWorld(sx, sy);
+    this.ocean.addRipple(world.x, world.y);
   }
 
   _handleKeyDown(event) {
@@ -220,15 +230,26 @@ class Game {
       boost: this.isKeyPressed("ShiftLeft") || this.isKeyPressed("ShiftRight"),
     };
     this.player.update(dt, input, this.ocean);
+    this.camera.follow(this.player, dt);
   }
 
   render() {
     const { ctx, width, height } = this;
 
-    // Draw the full coastal ocean scene with the boat layered beneath gulls & sunlight
+    // Clear with deep ocean base color
+    ctx.fillStyle = this.config.COLORS.DEEP_OCEAN;
+    ctx.fillRect(0, 0, width, height);
+
+    // World-space pass transformed by follow camera
+    ctx.save();
+    this.camera.apply(ctx);
     this.ocean.render(ctx, (c) => {
       this.player.render(c);
     });
+    ctx.restore();
+
+    // Screen-space atmospheric sunlight glow & subtle vignette
+    this.ocean.renderScreenAtmosphere(ctx, width, height);
 
     // Subtle frosted corner badges for live telemetry (non-intrusive)
     ctx.save();

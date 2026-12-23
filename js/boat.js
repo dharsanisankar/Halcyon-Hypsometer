@@ -126,14 +126,14 @@ class PlayerBoat {
     this.vy = fy * clampedForward + rightY * newLateral;
     this.speed = clampedForward;
 
-    // Move with terrain & rock sliding collision
+    // Move with terrain & rock sliding collision inside the full world bounds
     const nextX = this.x + this.vx * dt;
     const nextY = this.y + this.vy * dt;
 
-    const minX = 28;
-    const maxX = ocean.width - 28;
-    const minY = 128;
-    const maxY = ocean.height - 28;
+    const minX = 32;
+    const maxX = ocean.worldWidth - 32;
+    const minY = 140;
+    const maxY = ocean.worldHeight - 32;
 
     let resolvedX = Math.max(minX, Math.min(maxX, nextX));
     let resolvedY = Math.max(minY, Math.min(maxY, nextY));

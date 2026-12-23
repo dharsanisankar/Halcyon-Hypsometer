@@ -13,6 +13,9 @@ class OceanEnvironment {
     this.width = width;
     this.height = height;
     this.config = config;
+    this.scale = config.WORLD_SCALE ?? 1;
+    this.worldWidth = width * this.scale;
+    this.worldHeight = height * this.scale;
 
     this.time = 0;
     this.tideMode = "auto";
@@ -774,7 +777,10 @@ class OceanEnvironment {
     return "High";
   }
 
-  addRipple(x, y) {
+  addRipple(wx, wy) {
+    // Convert world coordinates to local ocean coordinates
+    const x = wx / this.scale;
+    const y = wy / this.scale;
     // Only spawn water ripples over the ocean, coves, or tide pools
     const inTidePool = this.tidePools.some(
       (p) => Math.hypot((x - p.x) / p.rx, (y - p.y) / p.ry) < 1.05
@@ -846,21 +852,24 @@ class OceanEnvironment {
   }
 
   /**
-   * Returns true if a circle at (x, y) with given margin lies in open navigable water
+   * Returns true if a circle at world (wx, wy) with given margin lies in open navigable water
    * (below the shoreline contour and clear of exposed coastal rocks/sea stacks).
    */
-  isWaterNavigable(x, y, margin = 16) {
+  isWaterNavigable(wx, wy, margin = 16) {
+    const x = wx / this.scale;
+    const y = wy / this.scale;
+    const localMargin = margin / this.scale;
     const tideShift = (this.tideLevel - 0.5) * 14;
     const shoreY = this.getShorelineY(x) - tideShift;
-    if (y - margin * 0.72 < shoreY + 8) {
+    if (y - localMargin * 0.72 < shoreY + 8) {
       return false;
     }
 
     for (const rock of this.rocks) {
       const dx = x - rock.x;
       const dy = y - rock.y;
-      const rx = rock.rx + margin * 0.8;
-      const ry = rock.ry + margin * 0.8;
+      const rx = rock.rx + localMargin * 0.85;
+      const ry = rock.ry + localMargin * 0.85;
       if ((dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) < 1) {
         return false;
       }
@@ -868,8 +877,16 @@ class OceanEnvironment {
     return true;
   }
 
+  /**
+   * Renders the scaled ocean world beneath entities (boat), then gulls above.
+   * World-space entities are drawn via renderEntities(ctx) with unscaled coordinates.
+   */
   render(ctx, renderEntities) {
     const t = this.time;
+
+    // Draw scaled ocean environment layers
+    ctx.save();
+    ctx.scale(this.scale, this.scale);
 
     // 1. Static cached terrain, coves, rocky shelf, tide pools, cliffs, and boulders
     ctx.drawImage(this.staticCanvas, 0, 0);
@@ -898,16 +915,41 @@ class OceanEnvironment {
     // 9. Sunlit surface sparkles
     this._renderSparkles(ctx, t);
 
-    // 10. Foreground water entities (player boat) sailing beneath the gulls
+    ctx.restore();
+
+    // 10. Foreground water entities (player boat) in true world coordinates
     if (typeof renderEntities === "function") {
       renderEntities(ctx);
     }
 
-    // 11. Soaring coastal gulls with soft ocean shadows
+    // 11. Soaring coastal gulls above the boat
+    ctx.save();
+    ctx.scale(this.scale, this.scale);
     this._renderGulls(ctx, t);
+    ctx.restore();
+  }
 
-    // 12. Subtle warm sunlit corner glow & crisp edge vignette
-    this._renderAtmosphere(ctx);
+  renderScreenAtmosphere(ctx, viewWidth, viewHeight) {
+    // Warm sunlit highlight drifting from top-left
+    const sunGrad = ctx.createRadialGradient(120, 40, 20, 120, 40, viewWidth * 0.56);
+    sunGrad.addColorStop(0, "rgba(255, 244, 210, 0.12)");
+    sunGrad.addColorStop(1, "rgba(255, 244, 210, 0)");
+    ctx.fillStyle = sunGrad;
+    ctx.fillRect(0, 0, viewWidth, viewHeight);
+
+    // Subtle dark edge vignette to frame the viewport
+    const vig = ctx.createRadialGradient(
+      viewWidth / 2,
+      viewHeight / 2,
+      viewWidth * 0.36,
+      viewWidth / 2,
+      viewHeight / 2,
+      viewWidth * 0.68
+    );
+    vig.addColorStop(0, "rgba(0,0,0,0)");
+    vig.addColorStop(1, "rgba(4, 20, 36, 0.24)");
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, viewWidth, viewHeight);
   }
 
   _renderCaustics(ctx, t) {

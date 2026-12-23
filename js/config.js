@@ -1,6 +1,9 @@
 const GAME_CONFIG = Object.freeze({
   WIDTH: 960,
   HEIGHT: 560,
+  WORLD_SCALE: 2,
+  WORLD_WIDTH: 1920,
+  WORLD_HEIGHT: 1120,
   MAX_DELTA_TIME: 0.05,
   TIDE_CYCLE_SECONDS: 42,
   COLORS: Object.freeze({
