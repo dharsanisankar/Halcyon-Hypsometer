@@ -23,6 +23,8 @@ class PlayerBoat {
     this.speed = 0;
     this.turnRate = 0;
     this.rudderAngle = 0;
+    this.throttleInput = 0;
+    this.steerInput = 0;
     this.sailBillow = 0.25;
     this.bobPhase = 0;
     this.boostAmount = 0;
@@ -43,6 +45,8 @@ class PlayerBoat {
     this.speed = 0;
     this.turnRate = 0;
     this.rudderAngle = 0;
+    this.throttleInput = 0;
+    this.steerInput = 0;
     this.sailBillow = 0.25;
     this.bobPhase = 0;
     this.boostAmount = 0;
@@ -60,35 +64,46 @@ class PlayerBoat {
   update(dt, input, ocean) {
     this.bobPhase += dt;
 
-    const throttle = (input.forward ? 1 : 0) - (input.backward ? 1 : 0);
-    const steer = (input.right ? 1 : 0) - (input.left ? 1 : 0);
-    const boosting = input.boost && throttle > 0;
+    const rawThrottle = (input.forward ? 1 : 0) - (input.backward ? 1 : 0);
+    const rawSteer = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+
+    // Smooth input ramping so starts, stops, and turns ease naturally
+    const throttleEase = rawThrottle !== 0 ? 7.5 : 5.5;
+    const steerEase = rawSteer !== 0 ? 9.5 : 8.0;
+    this.throttleInput += (rawThrottle - this.throttleInput) * Math.min(1, dt * throttleEase);
+    this.steerInput += (rawSteer - this.steerInput) * Math.min(1, dt * steerEase);
+    if (Math.abs(this.throttleInput) < 0.005 && rawThrottle === 0) this.throttleInput = 0;
+    if (Math.abs(this.steerInput) < 0.005 && rawSteer === 0) this.steerInput = 0;
+
+    const boosting = input.boost && this.throttleInput > 0.1;
 
     // Smooth boost ramp
     const targetBoost = boosting ? 1 : 0;
     this.boostAmount += (targetBoost - this.boostAmount) * Math.min(1, dt * 5);
 
     // Smooth rudder deflection
-    const targetRudder = steer * 0.55;
-    this.rudderAngle += (targetRudder - this.rudderAngle) * Math.min(1, dt * 10);
+    const targetRudder = this.steerInput * 0.58;
+    this.rudderAngle += (targetRudder - this.rudderAngle) * Math.min(1, dt * 11);
 
-    // Heading physics (responsive even at low speed, sharper when gliding)
-    const speedFactor = 0.55 + Math.min(Math.abs(this.speed) / 110, 1) * 0.75;
-    const targetTurn = steer * 2.1 * speedFactor * (this.speed < -12 ? -1 : 1);
-    this.turnRate += (targetTurn - this.turnRate) * Math.min(1, dt * 7);
+    // Heading physics (smooth pivot at standstill, sharper carving at speed)
+    const speedFactor = 0.68 + Math.min(Math.abs(this.speed) / 110, 1) * 0.62;
+    const reverseSign = this.speed < -14 ? -1 : 1;
+    const targetTurn = this.steerInput * 2.25 * speedFactor * reverseSign;
+    this.turnRate += (targetTurn - this.turnRate) * Math.min(1, dt * 8.5);
     this.angle += this.turnRate * dt;
 
-    // Forward/reverse propulsion along heading
-    const maxAccel = boosting ? 235 : 155;
+    // Forward/reverse propulsion along heading with eased throttle
     const fx = Math.cos(this.angle);
     const fy = Math.sin(this.angle);
 
-    if (throttle > 0) {
-      this.vx += fx * maxAccel * dt;
-      this.vy += fy * maxAccel * dt;
-    } else if (throttle < 0) {
-      this.vx += fx * 90 * throttle * dt;
-      this.vy += fy * 90 * throttle * dt;
+    if (this.throttleInput > 0) {
+      const forwardAccel = 165 + this.boostAmount * 80;
+      this.vx += fx * forwardAccel * this.throttleInput * dt;
+      this.vy += fy * forwardAccel * this.throttleInput * dt;
+    } else if (this.throttleInput < 0) {
+      const reverseAccel = 120;
+      this.vx += fx * reverseAccel * this.throttleInput * dt;
+      this.vy += fy * reverseAccel * this.throttleInput * dt;
     }
 
     // Water drag + lateral keel damping so the boat carves gracefully through turns
@@ -97,14 +112,15 @@ class PlayerBoat {
     const rightY = fx;
     const lateralVel = this.vx * rightX + this.vy * rightY;
 
-    const forwardDrag = Math.exp(-1.55 * dt);
-    const lateralDrag = Math.exp(-4.6 * dt);
+    const forwardDrag = Math.exp(-1.5 * dt);
+    const lateralDrag = Math.exp(-5.0 * dt);
 
     const newForward = forwardVel * forwardDrag;
     const newLateral = lateralVel * lateralDrag;
 
-    const maxSpeed = boosting ? 170 : 122;
-    const clampedForward = Math.max(-48, Math.min(maxSpeed, newForward));
+    const maxSpeed = 128 + this.boostAmount * 48;
+    const maxReverse = -64;
+    const clampedForward = Math.max(maxReverse, Math.min(maxSpeed, newForward));
 
     this.vx = fx * clampedForward + rightX * newLateral;
     this.vy = fy * clampedForward + rightY * newLateral;

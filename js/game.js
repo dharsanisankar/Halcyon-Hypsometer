@@ -31,6 +31,7 @@ class Game {
 
     this._handleKeyDown = this._handleKeyDown.bind(this);
     this._handleKeyUp = this._handleKeyUp.bind(this);
+    this._handleBlur = this._handleBlur.bind(this);
     this._handleResize = this._handleResize.bind(this);
     this._handlePointerDown = this._handlePointerDown.bind(this);
     this._loop = this._loop.bind(this);
@@ -40,6 +41,7 @@ class Game {
     this.resize();
     window.addEventListener("keydown", this._handleKeyDown);
     window.addEventListener("keyup", this._handleKeyUp);
+    window.addEventListener("blur", this._handleBlur);
     window.addEventListener("resize", this._handleResize);
     this.canvas.addEventListener("pointerdown", this._handlePointerDown);
 
@@ -58,6 +60,7 @@ class Game {
 
     window.removeEventListener("keydown", this._handleKeyDown);
     window.removeEventListener("keyup", this._handleKeyUp);
+    window.removeEventListener("blur", this._handleBlur);
     window.removeEventListener("resize", this._handleResize);
     this.canvas.removeEventListener("pointerdown", this._handlePointerDown);
   }
@@ -174,6 +177,11 @@ class Game {
     this.keys.delete(event.code);
   }
 
+  _handleBlur() {
+    // Prevent stuck movement keys when switching tabs or windows
+    this.keys.clear();
+  }
+
   _loop(timestamp) {
     const rawDt = (timestamp - this.lastTimestamp) / 1000;
     const dt = Math.min(Math.max(rawDt, 0), this.config.MAX_DELTA_TIME);
@@ -227,8 +235,10 @@ class Game {
     ctx.font = "500 12px ui-monospace, SFMono-Regular, Menlo, monospace";
     ctx.textBaseline = "middle";
 
-    // Bottom-left Tide indicator pill
-    const tideText = `Tide: ${this.ocean.getTideLabel()} (${this.ocean.tideMode})`;
+    // Bottom-left Tide & Speed indicator pill
+    const knots = (Math.abs(this.player.speed) / 14).toFixed(1);
+    const dir = this.player.speed < -4 ? "REV" : this.player.speed > 4 ? "FWD" : "IDLE";
+    const tideText = `Tide: ${this.ocean.getTideLabel()} (${this.ocean.tideMode})  ·  ${knots} kt ${dir}`;
     const tideW = ctx.measureText(tideText).width + 20;
     ctx.fillStyle = "rgba(5, 28, 44, 0.52)";
     this._roundRect(ctx, 14, height - 38, tideW, 24, 999);
