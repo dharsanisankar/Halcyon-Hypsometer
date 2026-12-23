@@ -19,7 +19,9 @@ class Game {
     this.state = config.STATES.READY;
 
     this.ocean = new OceanEnvironment(this.width, this.height, config);
-    this.player = new PlayerBoat(720, 810, -0.55);
+    this.track = new RaceTrack(this.ocean, config);
+    const spawn = this.track.getSpawnPoint();
+    this.player = new PlayerBoat(spawn.x, spawn.y, spawn.angle);
     this.camera = new Camera(
       this.width,
       this.height,
@@ -123,6 +125,7 @@ class Game {
     this.elapsedTime = 0;
     this.keys.clear();
     this.ocean.reset();
+    this.track.reset();
     this.player.reset();
     this.camera.snapTo(this.player);
     this.setState(this.config.STATES.RUNNING);
@@ -230,6 +233,7 @@ class Game {
       boost: this.isKeyPressed("ShiftLeft") || this.isKeyPressed("ShiftRight"),
     };
     this.player.update(dt, input, this.ocean);
+    this.track.update(dt, this.player);
     this.camera.follow(this.player, dt);
   }
 
@@ -244,12 +248,16 @@ class Game {
     ctx.save();
     this.camera.apply(ctx);
     this.ocean.render(ctx, (c) => {
+      this.track.render(c, this.elapsedTime, this.player);
       this.player.render(c);
     });
     ctx.restore();
 
     // Screen-space atmospheric sunlight glow & subtle vignette
     this.ocean.renderScreenAtmosphere(ctx, width, height);
+
+    // Screen-space race HUD (lap, checkpoints, timer & announcements)
+    this.track.renderHUD(ctx, width);
 
     // Subtle frosted corner badges for live telemetry (non-intrusive)
     ctx.save();
