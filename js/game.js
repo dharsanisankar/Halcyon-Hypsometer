@@ -19,6 +19,7 @@ class Game {
     this.state = config.STATES.READY;
 
     this.ocean = new OceanEnvironment(this.width, this.height, config);
+    this.player = new PlayerBoat(340, 432, -0.55);
 
     this.keys = new Set();
     this.rafId = null;
@@ -111,6 +112,7 @@ class Game {
     this.elapsedTime = 0;
     this.keys.clear();
     this.ocean.reset();
+    this.player.reset();
     this.setState(this.config.STATES.RUNNING);
     this.render();
   }
@@ -131,6 +133,15 @@ class Game {
   }
 
   _handleKeyDown(event) {
+    if (
+      event.code === "ArrowUp" ||
+      event.code === "ArrowDown" ||
+      event.code === "ArrowLeft" ||
+      event.code === "ArrowRight"
+    ) {
+      event.preventDefault();
+    }
+
     if (event.code === "Space" || event.code === "Enter") {
       event.preventDefault();
       if (!event.repeat) {
@@ -192,13 +203,24 @@ class Game {
   update(dt) {
     this.elapsedTime += dt;
     this.ocean.update(dt);
+
+    const input = {
+      forward: this.isKeyPressed("KeyW") || this.isKeyPressed("ArrowUp"),
+      backward: this.isKeyPressed("KeyS") || this.isKeyPressed("ArrowDown"),
+      left: this.isKeyPressed("KeyA") || this.isKeyPressed("ArrowLeft"),
+      right: this.isKeyPressed("KeyD") || this.isKeyPressed("ArrowRight"),
+      boost: this.isKeyPressed("ShiftLeft") || this.isKeyPressed("ShiftRight"),
+    };
+    this.player.update(dt, input, this.ocean);
   }
 
   render() {
     const { ctx, width, height } = this;
 
-    // Draw the full coastal ocean scene
-    this.ocean.render(ctx);
+    // Draw the full coastal ocean scene with the boat layered beneath gulls & sunlight
+    this.ocean.render(ctx, (c) => {
+      this.player.render(c);
+    });
 
     // Subtle frosted corner badges for live telemetry (non-intrusive)
     ctx.save();

@@ -830,7 +830,45 @@ class OceanEnvironment {
     }
   }
 
-  render(ctx) {
+  getShorelineY(x) {
+    const pts = this.shoreline;
+    if (x <= pts[0].x) return pts[0].y;
+    if (x >= pts[pts.length - 1].x) return pts[pts.length - 1].y;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      if (x >= a.x && x <= b.x) {
+        const t = (x - a.x) / (b.x - a.x || 1);
+        return a.y + (b.y - a.y) * t;
+      }
+    }
+    return 300;
+  }
+
+  /**
+   * Returns true if a circle at (x, y) with given margin lies in open navigable water
+   * (below the shoreline contour and clear of exposed coastal rocks/sea stacks).
+   */
+  isWaterNavigable(x, y, margin = 16) {
+    const tideShift = (this.tideLevel - 0.5) * 14;
+    const shoreY = this.getShorelineY(x) - tideShift;
+    if (y - margin * 0.72 < shoreY + 8) {
+      return false;
+    }
+
+    for (const rock of this.rocks) {
+      const dx = x - rock.x;
+      const dy = y - rock.y;
+      const rx = rock.rx + margin * 0.8;
+      const ry = rock.ry + margin * 0.8;
+      if ((dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) < 1) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  render(ctx, renderEntities) {
     const t = this.time;
 
     // 1. Static cached terrain, coves, rocky shelf, tide pools, cliffs, and boulders
@@ -860,10 +898,15 @@ class OceanEnvironment {
     // 9. Sunlit surface sparkles
     this._renderSparkles(ctx, t);
 
-    // 10. Soaring coastal gulls with soft ocean shadows
+    // 10. Foreground water entities (player boat) sailing beneath the gulls
+    if (typeof renderEntities === "function") {
+      renderEntities(ctx);
+    }
+
+    // 11. Soaring coastal gulls with soft ocean shadows
     this._renderGulls(ctx, t);
 
-    // 11. Subtle warm sunlit corner glow & crisp edge vignette
+    // 12. Subtle warm sunlit corner glow & crisp edge vignette
     this._renderAtmosphere(ctx);
   }
 
