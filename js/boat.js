@@ -28,6 +28,10 @@ class PlayerBoat {
     this.sailBillow = 0.25;
     this.bobPhase = 0;
     this.boostAmount = 0;
+    this.waveHeight = 0;
+    this.waveRoll = 0;
+    this.wavePitch = 0;
+    this.currentSpeed = 0;
 
     this.radius = 18; // Collision radius
     this.wake = [];
@@ -50,6 +54,10 @@ class PlayerBoat {
     this.sailBillow = 0.25;
     this.bobPhase = 0;
     this.boostAmount = 0;
+    this.waveHeight = 0;
+    this.waveRoll = 0;
+    this.wavePitch = 0;
+    this.currentSpeed = 0;
     this.wake = [];
     this.wakeTimer = 0;
     this.idleRingTimer = 0;
@@ -81,49 +89,79 @@ class PlayerBoat {
     const targetBoost = boosting ? 1 : 0;
     this.boostAmount += (targetBoost - this.boostAmount) * Math.min(1, dt * 5);
 
+    // Sample local ocean current & wave buoyancy
+    const current = ocean.getCurrentAt(this.x, this.y);
+    const wave = ocean.getWaveSample(this.x, this.y);
+    this.currentSpeed = Math.hypot(current.vx, current.vy);
+
+    // Smoothly track wave bobbing, pitch, and roll
+    const buoyEase = Math.min(1, dt * 6.5);
+    this.waveHeight += (wave.height - this.waveHeight) * buoyEase;
+
+    const fx = Math.cos(this.angle);
+    const fy = Math.sin(this.angle);
+    const rightX = -fy;
+    const rightY = fx;
+
+    const targetPitch = (wave.slopeX * fx + wave.slopeY * fy) * 0.045;
+    const targetRoll = (wave.slopeX * rightX + wave.slopeY * rightY) * 0.055;
+    this.wavePitch += (targetPitch - this.wavePitch) * buoyEase;
+    this.waveRoll += (targetRoll - this.waveRoll) * buoyEase;
+
+    // Velocity relative to moving water (true hydrodynamic feel)
+    const relVx = this.vx - current.vx;
+    const relVy = this.vy - current.vy;
+    const relForward = relVx * fx + relVy * fy;
+    const relLateral = relVx * rightX + relVy * rightY;
+
     // Smooth rudder deflection
     const targetRudder = this.steerInput * 0.58;
     this.rudderAngle += (targetRudder - this.rudderAngle) * Math.min(1, dt * 11);
 
-    // Heading physics (smooth pivot at standstill, sharper carving at speed)
-    const speedFactor = 0.68 + Math.min(Math.abs(this.speed) / 110, 1) * 0.62;
-    const reverseSign = this.speed < -14 ? -1 : 1;
+    // Heading physics (responsive at standstill, sharper carving with water flow past rudder)
+    const waterFlow = Math.abs(relForward);
+    const speedFactor = 0.68 + Math.min(waterFlow / 110, 1) * 0.62;
+    const reverseSign = relForward < -14 ? -1 : 1;
     const targetTurn = this.steerInput * 2.25 * speedFactor * reverseSign;
     this.turnRate += (targetTurn - this.turnRate) * Math.min(1, dt * 8.5);
     this.angle += this.turnRate * dt;
 
-    // Forward/reverse propulsion along heading with eased throttle
-    const fx = Math.cos(this.angle);
-    const fy = Math.sin(this.angle);
+    // Updated heading basis after rotation
+    const nfx = Math.cos(this.angle);
+    const nfy = Math.sin(this.angle);
+    const nrx = -nfy;
+    const nry = nfx;
+
+    // Forward/reverse propulsion along heading + subtle wave-slope drift
+    let newForward = relForward;
+    let newLateral = relLateral;
 
     if (this.throttleInput > 0) {
       const forwardAccel = 165 + this.boostAmount * 80;
-      this.vx += fx * forwardAccel * this.throttleInput * dt;
-      this.vy += fy * forwardAccel * this.throttleInput * dt;
+      newForward += forwardAccel * this.throttleInput * dt;
     } else if (this.throttleInput < 0) {
       const reverseAccel = 120;
-      this.vx += fx * reverseAccel * this.throttleInput * dt;
-      this.vy += fy * reverseAccel * this.throttleInput * dt;
+      newForward += reverseAccel * this.throttleInput * dt;
     }
 
-    // Water drag + lateral keel damping so the boat carves gracefully through turns
-    const forwardVel = this.vx * fx + this.vy * fy;
-    const rightX = -fy;
-    const rightY = fx;
-    const lateralVel = this.vx * rightX + this.vy * rightY;
+    // Subtle push down wave slope for organic floating feel
+    const slopeAccel = 18;
+    newForward += (wave.slopeX * nfx + wave.slopeY * nfy) * slopeAccel * dt;
+    newLateral += (wave.slopeX * nrx + wave.slopeY * nry) * slopeAccel * 0.7 * dt;
 
-    const forwardDrag = Math.exp(-1.5 * dt);
-    const lateralDrag = Math.exp(-5.0 * dt);
-
-    const newForward = forwardVel * forwardDrag;
-    const newLateral = lateralVel * lateralDrag;
+    // Hydrodynamic drag & keel damping applied relative to the moving water
+    const forwardDrag = Math.exp(-1.45 * dt);
+    const lateralDrag = Math.exp(-4.9 * dt);
+    newForward *= forwardDrag;
+    newLateral *= lateralDrag;
 
     const maxSpeed = 128 + this.boostAmount * 48;
     const maxReverse = -64;
     const clampedForward = Math.max(maxReverse, Math.min(maxSpeed, newForward));
 
-    this.vx = fx * clampedForward + rightX * newLateral;
-    this.vy = fy * clampedForward + rightY * newLateral;
+    // Recombine relative water velocity + ocean current drift into world velocity
+    this.vx = current.vx + nfx * clampedForward + nrx * newLateral;
+    this.vy = current.vy + nfy * clampedForward + nry * newLateral;
     this.speed = clampedForward;
 
     // Move with terrain & rock sliding collision inside the full world bounds
@@ -185,6 +223,12 @@ class PlayerBoat {
     for (let i = this.wake.length - 1; i >= 0; i--) {
       const p = this.wake[i];
       p.age += dt;
+      // Wake foam drifts naturally with the ocean current
+      p.lx += current.vx * dt * 0.65;
+      p.ly += current.vy * dt * 0.65;
+      p.rx += current.vx * dt * 0.65;
+      p.ry += current.vy * dt * 0.65;
+
       // Gently expand wake outward like a Kelvin V-wave
       const dx = p.lx - p.rx;
       const dy = p.ly - p.ry;
@@ -222,16 +266,17 @@ class PlayerBoat {
     this._renderIdleRings(ctx);
     this._renderWake(ctx);
 
-    // 2. Boat body in local space with subtle bob & roll
-    const bobY = Math.sin(this.bobPhase * 2.4) * 1.4;
-    const rollScale = 1 + Math.sin(this.bobPhase * 2.1 + 0.6) * 0.025;
-    const bankAngle = this.turnRate * 0.05;
+    // 2. Boat body in local space with wave-driven buoyancy bob, pitch, roll & turn heel
+    const bobY = this.waveHeight * 3.2;
+    const pitchScale = 1 + this.wavePitch * 0.85;
+    const rollScale = 1 + this.waveRoll * 1.15 - Math.abs(this.turnRate) * 0.025;
+    const bankAngle = this.turnRate * 0.055;
     const speedRatio = Math.min(Math.abs(this.speed) / 115, 1);
 
     ctx.save();
     ctx.translate(this.x, this.y + bobY);
     ctx.rotate(this.angle + bankAngle * 0.25);
-    ctx.scale(1, rollScale);
+    ctx.scale(pitchScale, rollScale);
 
     // Bow foam mustache when moving forward
     if (this.speed > 14) {

@@ -256,10 +256,11 @@ class Game {
     ctx.font = "500 12px ui-monospace, SFMono-Regular, Menlo, monospace";
     ctx.textBaseline = "middle";
 
-    // Bottom-left Tide & Speed indicator pill
+    // Bottom-left Tide, Boat Speed & Current indicator pill
     const knots = (Math.abs(this.player.speed) / 14).toFixed(1);
+    const curKnots = (this.player.currentSpeed / 14).toFixed(1);
     const dir = this.player.speed < -4 ? "REV" : this.player.speed > 4 ? "FWD" : "IDLE";
-    const tideText = `Tide: ${this.ocean.getTideLabel()} (${this.ocean.tideMode})  ·  ${knots} kt ${dir}`;
+    const tideText = `Tide: ${this.ocean.getTideLabel()}  ·  Boat ${knots} kt ${dir}  ·  Current ${curKnots} kt`;
     const tideW = ctx.measureText(tideText).width + 20;
     ctx.fillStyle = "rgba(5, 28, 44, 0.52)";
     this._roundRect(ctx, 14, height - 38, tideW, 24, 999);

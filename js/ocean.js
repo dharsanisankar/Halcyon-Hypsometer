@@ -338,6 +338,18 @@ class OceanEnvironment {
         size: 1.2 + this.rng() * 1.9,
       });
     }
+
+    // Animated drifting current flow particles (visualize ocean currents & cove calm)
+    this.currentParticles = [];
+    for (let i = 0; i < 58; i++) {
+      this.currentParticles.push({
+        x: 20 + this.rng() * (W - 40),
+        y: 250 + this.rng() * (H - 265),
+        life: this.rng(),
+        speedScale: 0.75 + this.rng() * 0.6,
+        length: 12 + this.rng() * 18,
+      });
+    }
   }
 
   _initEntities() {
@@ -834,6 +846,95 @@ class OceanEnvironment {
         g.y = 85 + ((g.y + 130) % (this.height - 150));
       }
     }
+
+    // Advect visual current streak particles using the same field that moves the boat
+    for (const p of this.currentParticles) {
+      const c = this._getLocalCurrent(p.x, p.y);
+      p.x += (c.vx / this.scale) * dt * 1.8 * p.speedScale;
+      p.y += (c.vy / this.scale) * dt * 1.8 * p.speedScale;
+      p.life += dt * 0.28;
+
+      const shoreY = this.getShorelineY(p.x);
+      if (p.life >= 1 || p.x < -20 || p.x > this.width + 20 || p.y < shoreY + 18 || p.y > this.height + 10) {
+        p.x = 20 + Math.random() * (this.width - 40);
+        p.y = 315 + Math.random() * (this.height - 330);
+        p.life = 0;
+      }
+    }
+  }
+
+  /**
+   * Computes ocean current velocity (world px/s) from local ocean coordinates.
+   * Calm inside sheltered coves; stronger longshore drift in open deep ocean
+   * with gentle eddies wrapping past headland points.
+   */
+  _getLocalCurrent(x, y) {
+    // Check sheltered cove zones (very calm water)
+    const inWestCove = Math.hypot((x - 286) / 96, (y - 210) / 86) < 1;
+    const inEastCove = Math.hypot((x - 734) / 92, (y - 220) / 82) < 1;
+    if (inWestCove || inEastCove) {
+      const swirl = Math.sin(this.time * 0.55 + x * 0.02);
+      return { vx: swirl * 3.5, vy: Math.cos(this.time * 0.45 + y * 0.02) * 2.5 };
+    }
+
+    // Depth factor ramps up smoothly moving away from shore into deep ocean
+    const shoreY = this.getShorelineY(x);
+    const distFromShore = Math.max(0, y - shoreY);
+    const depthFactor = Math.min(1, distFromShore / 160);
+
+    // Tide subtly boosts current strength around mid-tide flood/ebb
+    const tideFlow = 0.78 + Math.sin(this.tideLevel * Math.PI) * 0.38;
+    const wavePulse = 1 + Math.sin(this.time * 0.6 + x * 0.008) * 0.16;
+
+    // Gentle eastward-to-westward coastal current curving slightly onshore near headlands
+    let vx = (-24 * depthFactor - 6) * tideFlow * wavePulse;
+    let vy = Math.sin(x * 0.012 + this.time * 0.4) * 7.5 * depthFactor;
+
+    // Slight funneling ripple past the central rocky promontory
+    const promDx = x - 510;
+    const promDy = y - 340;
+    const promDist = Math.hypot(promDx, promDy);
+    if (promDist < 120) {
+      const boost = (1 - promDist / 120) * 18;
+      vx -= boost;
+      vy += (promDy > 0 ? 1 : -1) * boost * 0.25;
+    }
+
+    return { vx, vy };
+  }
+
+  /**
+   * Public world-space ocean current velocity in world px/sec.
+   */
+  getCurrentAt(wx, wy) {
+    return this._getLocalCurrent(wx / this.scale, wy / this.scale);
+  }
+
+  /**
+   * Public world-space wave elevation, slope, and local chop intensity.
+   * Calm inside sheltered coves; rolling swells in open ocean.
+   */
+  getWaveSample(wx, wy) {
+    const x = wx / this.scale;
+    const y = wy / this.scale;
+    const t = this.time;
+
+    const inWestCove = Math.hypot((x - 286) / 96, (y - 210) / 86);
+    const inEastCove = Math.hypot((x - 734) / 92, (y - 220) / 82);
+    const coveCalm = Math.min(1, Math.min(inWestCove, inEastCove));
+    const shoreY = this.getShorelineY(x);
+    const openWater = Math.min(1, Math.max(0, (y - shoreY) / 140));
+    const chop = 0.28 + openWater * 0.72 * Math.max(0.28, coveCalm);
+
+    const p1 = x * 0.025 + y * 0.042 + t * 1.65;
+    const p2 = x * -0.019 + y * 0.055 + t * 2.15;
+    const p3 = x * 0.048 - y * 0.022 + t * 2.75;
+
+    const height = (Math.sin(p1) * 0.55 + Math.cos(p2) * 0.3 + Math.sin(p3) * 0.15) * chop;
+    const slopeX = (Math.cos(p1) * 0.55 + Math.sin(p2) * 0.22) * chop;
+    const slopeY = (Math.cos(p1) * 0.62 - Math.sin(p2) * 0.35) * chop;
+
+    return { height, slopeX, slopeY, chop };
   }
 
   getShorelineY(x) {
@@ -897,6 +998,9 @@ class OceanEnvironment {
     // 3. Dynamic rolling ocean waves & shoreline foam swash driven by tideLevel
     this._renderWavesAndFoam(ctx, t);
 
+    // 3b. Subtle drifting surface current flow streaks
+    this._renderCurrentStreaks(ctx);
+
     // 4. Surge foam rings around exposed sea stacks & coastal rocks
     this._renderRockSurge(ctx, t);
 
@@ -950,6 +1054,27 @@ class OceanEnvironment {
     vig.addColorStop(1, "rgba(4, 20, 36, 0.24)");
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, viewWidth, viewHeight);
+  }
+
+  _renderCurrentStreaks(ctx) {
+    ctx.save();
+    ctx.lineCap = "round";
+    for (const p of this.currentParticles) {
+      const c = this._getLocalCurrent(p.x, p.y);
+      const mag = Math.hypot(c.vx, c.vy);
+      if (mag < 4) continue;
+      const nx = c.vx / mag;
+      const ny = c.vy / mag;
+      const alpha = Math.sin(p.life * Math.PI) * 0.28 * Math.min(1, mag / 26);
+
+      ctx.beginPath();
+      ctx.moveTo(p.x - nx * p.length * 0.5, p.y - ny * p.length * 0.5);
+      ctx.lineTo(p.x + nx * p.length * 0.5, p.y + ny * p.length * 0.5);
+      ctx.strokeStyle = `rgba(218, 249, 255, ${alpha.toFixed(3)})`;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   _renderCaustics(ctx, t) {
