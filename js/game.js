@@ -23,6 +23,8 @@ class Game {
     this.gates = new MovingGateManager(this.ocean, this.track);
     this.obstacles = new ObstacleManager(this.ocean);
     this.stations = new BarometricStationManager(this.ocean, this.track);
+    this.shafts = new ElevationShaftManager(this.ocean, this.track);
+    this._pointerOnShaftWidget = false;
     const spawn = this.track.getSpawnPoint();
     this.player = new PlayerBoat(spawn.x, spawn.y, spawn.angle);
     this.camera = new Camera(
@@ -132,11 +134,14 @@ class Game {
     this.keys.clear();
     this._pointerOnStationWidget = false;
     this.stations.setInteractHeld(false);
+    this._pointerOnShaftWidget = false;
+    this.shafts.setInteractHeld(false);
     this.ocean.reset();
     this.track.reset();
     this.gates.reset();
     this.obstacles.reset();
     this.stations.reset();
+    this.shafts.reset();
     this.player.reset();
     this.camera.snapTo(this.player);
     this.setState(this.config.STATES.RUNNING);
@@ -167,6 +172,8 @@ class Game {
   _handlePointerUp() {
     this._pointerOnStationWidget = false;
     this.stations.setInteractHeld(false);
+    this._pointerOnShaftWidget = false;
+    this.shafts.setInteractHeld(false);
   }
 
   _handleKeyDown(event) {
@@ -216,6 +223,8 @@ class Game {
     this.keys.clear();
     this._pointerOnStationWidget = false;
     this.stations.setInteractHeld(false);
+    this._pointerOnShaftWidget = false;
+    this.shafts.setInteractHeld(false);
   }
 
   _loop(timestamp) {
@@ -265,6 +274,10 @@ class Game {
       this.stations.setInteractHeld(false);
     }
     this.stations.update(dt, this.player);
+    this.shafts.setInteractHeld(
+      this.isKeyPressed("KeyF") || this._pointerOnShaftWidget
+    );
+    this.shafts.update(dt, this.player);
     this.track.update(dt, this.player);
     this.camera.follow(this.player, dt);
   }
@@ -284,6 +297,7 @@ class Game {
       this.obstacles.render(c, this.elapsedTime);
       this.gates.render(c, this.elapsedTime);
       this.stations.renderWorld(c, this.elapsedTime);
+      this.shafts.renderWorld(c, this.elapsedTime);
       this.player.render(c);
     });
     ctx.restore();
@@ -292,10 +306,18 @@ class Game {
     this.ocean.renderScreenAtmosphere(ctx, width, height);
 
     // Screen-space race HUD (lap, checkpoints, timer & announcements)
-    this.track.renderHUD(ctx, width, this.stations.getCalibratedCount(), this.stations.stations.length);
+    this.track.renderHUD(
+      ctx,
+      width,
+      this.stations.getCalibratedCount(),
+      this.stations.stations.length,
+      this.shafts.getMeasuredCount(),
+      this.shafts.shafts.length
+    );
 
-    // Interactive barometric tube widget & calibration toast
+    // Interactive barometric tube & vertical elevation shaft widgets
     this.stations.renderHUD(ctx, width, height);
+    this.shafts.renderHUD(ctx, width, height);
 
     // Subtle frosted corner badges for live telemetry (non-intrusive)
     ctx.save();
