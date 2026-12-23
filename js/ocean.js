@@ -350,6 +350,14 @@ class OceanEnvironment {
         length: 12 + this.rng() * 18,
       });
     }
+
+    // Rotating water currents / whirlpool eddies along challenging track sections
+    // dir: 1 = clockwise, -1 = counter-clockwise
+    this.whirlpools = [
+      { x: 586, y: 474, radius: 66, strength: 68, dir: -1, pull: 16, phase: 0.0 }, // Deepwater Vortex
+      { x: 804, y: 396, radius: 52, strength: 58, dir: 1, pull: 14, phase: 1.7 },  // East Channel Eddy
+      { x: 232, y: 396, radius: 54, strength: 62, dir: -1, pull: 15, phase: 3.1 }, // West Stack Maelstrom
+    ];
   }
 
   _initEntities() {
@@ -900,7 +908,47 @@ class OceanEnvironment {
       vy += (promDy > 0 ? 1 : -1) * boost * 0.25;
     }
 
+    // Add rotating whirlpool / eddy currents (tangential swirl + gentle inward pull)
+    for (const wp of this.whirlpools) {
+      const dx = x - wp.x;
+      const dy = y - wp.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < wp.radius && dist > 1) {
+        const norm = dist / wp.radius;
+        // Strongest swirl in the mid-ring, smoothly tapering to zero at outer rim
+        const falloff = Math.sin(norm * Math.PI) * 0.85 + (1 - norm) * 0.25;
+        const rx = dx / dist;
+        const ry = dy / dist;
+        // Perpendicular tangent vector
+        const tx = -ry * wp.dir;
+        const ty = rx * wp.dir;
+
+        const tangSpeed = wp.strength * falloff * tideFlow;
+        const pullSpeed = wp.pull * (1 - norm) * falloff;
+
+        vx += tx * tangSpeed - rx * pullSpeed;
+        vy += ty * tangSpeed - ry * pullSpeed;
+      }
+    }
+
     return { vx, vy };
+  }
+
+  /**
+   * Returns rotational yaw torque (rad/s) exerted by nearby whirlpools on the hull.
+   */
+  getCurrentSpinAt(wx, wy) {
+    const x = wx / this.scale;
+    const y = wy / this.scale;
+    let spin = 0;
+    for (const wp of this.whirlpools) {
+      const dist = Math.hypot(x - wp.x, y - wp.y);
+      if (dist < wp.radius) {
+        const falloff = 1 - dist / wp.radius;
+        spin += wp.dir * falloff * falloff * 0.85;
+      }
+    }
+    return spin;
   }
 
   /**
@@ -1001,6 +1049,9 @@ class OceanEnvironment {
     // 3b. Subtle drifting surface current flow streaks
     this._renderCurrentStreaks(ctx);
 
+    // 3c. Rotating whirlpool eddies / spiral currents
+    this._renderWhirlpools(ctx, t);
+
     // 4. Surge foam rings around exposed sea stacks & coastal rocks
     this._renderRockSurge(ctx, t);
 
@@ -1073,6 +1124,82 @@ class OceanEnvironment {
       ctx.strokeStyle = `rgba(218, 249, 255, ${alpha.toFixed(3)})`;
       ctx.lineWidth = 1.4;
       ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  _renderWhirlpools(ctx, t) {
+    ctx.save();
+    for (const wp of this.whirlpools) {
+      const { x, y, radius, dir, phase } = wp;
+
+      ctx.save();
+      ctx.translate(x, y);
+
+      // Subtle deep-water vortex depression gradient
+      const depthGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, radius);
+      depthGrad.addColorStop(0, "rgba(3, 24, 42, 0.56)");
+      depthGrad.addColorStop(0.32, "rgba(6, 56, 82, 0.34)");
+      depthGrad.addColorStop(0.75, "rgba(28, 152, 172, 0.14)");
+      depthGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = depthGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rotating outer boundary ring
+      ctx.beginPath();
+      ctx.arc(0, 0, radius * 0.94, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(190, 244, 255, 0.22)";
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([6, 10]);
+      ctx.lineDashOffset = -t * 18 * dir;
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // 4 animated spiral foam ribbons showing rotation direction clearly
+      ctx.rotate(t * 1.45 * dir + phase);
+      const arms = 4;
+      ctx.lineCap = "round";
+      for (let a = 0; a < arms; a++) {
+        const baseAngle = (a / arms) * Math.PI * 2;
+        ctx.beginPath();
+        const steps = 22;
+        for (let i = 0; i <= steps; i++) {
+          const u = i / steps;
+          const r = 6 + u * (radius * 0.86);
+          const theta = baseAngle + u * 2.55 * dir;
+          const px = Math.cos(theta) * r;
+          const py = Math.sin(theta) * r;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.strokeStyle = a % 2 === 0 ? "rgba(232, 250, 255, 0.42)" : "rgba(148, 236, 245, 0.28)";
+        ctx.lineWidth = 2.0;
+        ctx.stroke();
+      }
+
+      // Orbiting bright foam flecks spiraling toward the eye
+      for (let f = 0; f < 6; f++) {
+        const u = ((t * 0.35 + f / 6 + phase * 0.1) % 1);
+        const r = radius * 0.88 * (1 - u) + 5;
+        const theta = f * 1.05 + u * 4.2 * dir;
+        ctx.fillStyle = `rgba(245, 253, 255, ${(Math.sin(u * Math.PI) * 0.65).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(Math.cos(theta) * r, Math.sin(theta) * r, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Dark foaming vortex eye
+      ctx.beginPath();
+      ctx.arc(0, 0, 7, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(2, 18, 34, 0.62)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(218, 248, 255, 0.48)";
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      ctx.restore();
     }
     ctx.restore();
   }

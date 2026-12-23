@@ -124,7 +124,8 @@ class PlayerBoat {
     const reverseSign = relForward < -14 ? -1 : 1;
     const targetTurn = this.steerInput * 2.25 * speedFactor * reverseSign;
     this.turnRate += (targetTurn - this.turnRate) * Math.min(1, dt * 8.5);
-    this.angle += this.turnRate * dt;
+    const currentSpin = typeof ocean.getCurrentSpinAt === "function" ? ocean.getCurrentSpinAt(this.x, this.y) : 0;
+    this.angle += (this.turnRate + currentSpin) * dt;
 
     // Updated heading basis after rotation
     const nfx = Math.cos(this.angle);
