@@ -22,6 +22,7 @@ class Game {
     this.track = new RaceTrack(this.ocean, config);
     this.gates = new MovingGateManager(this.ocean, this.track);
     this.obstacles = new ObstacleManager(this.ocean);
+    this.stations = new BarometricStationManager(this.ocean, this.track);
     const spawn = this.track.getSpawnPoint();
     this.player = new PlayerBoat(spawn.x, spawn.y, spawn.angle);
     this.camera = new Camera(
@@ -46,6 +47,7 @@ class Game {
     this._handleBlur = this._handleBlur.bind(this);
     this._handleResize = this._handleResize.bind(this);
     this._handlePointerDown = this._handlePointerDown.bind(this);
+    this._handlePointerUp = this._handlePointerUp.bind(this);
     this._loop = this._loop.bind(this);
   }
 
@@ -56,6 +58,7 @@ class Game {
     window.addEventListener("blur", this._handleBlur);
     window.addEventListener("resize", this._handleResize);
     this.canvas.addEventListener("pointerdown", this._handlePointerDown);
+    window.addEventListener("pointerup", this._handlePointerUp);
 
     // Start immediately so the living ocean environment animates on load
     this.setState(this.config.STATES.RUNNING);
@@ -75,6 +78,7 @@ class Game {
     window.removeEventListener("blur", this._handleBlur);
     window.removeEventListener("resize", this._handleResize);
     this.canvas.removeEventListener("pointerdown", this._handlePointerDown);
+    window.removeEventListener("pointerup", this._handlePointerUp);
   }
 
   resize() {
@@ -126,10 +130,13 @@ class Game {
   reset() {
     this.elapsedTime = 0;
     this.keys.clear();
+    this._pointerOnStationWidget = false;
+    this.stations.setInteractHeld(false);
     this.ocean.reset();
     this.track.reset();
     this.gates.reset();
     this.obstacles.reset();
+    this.stations.reset();
     this.player.reset();
     this.camera.snapTo(this.player);
     this.setState(this.config.STATES.RUNNING);
@@ -148,8 +155,18 @@ class Game {
     const rect = this.canvas.getBoundingClientRect();
     const sx = ((event.clientX - rect.left) / rect.width) * this.width;
     const sy = ((event.clientY - rect.top) / rect.height) * this.height;
+    if (this.stations.isPointInWidget(sx, sy, this.width, this.height)) {
+      this._pointerOnStationWidget = true;
+      this.stations.setInteractHeld(true);
+      return;
+    }
     const world = this.camera.screenToWorld(sx, sy);
     this.ocean.addRipple(world.x, world.y);
+  }
+
+  _handlePointerUp() {
+    this._pointerOnStationWidget = false;
+    this.stations.setInteractHeld(false);
   }
 
   _handleKeyDown(event) {
@@ -197,6 +214,8 @@ class Game {
   _handleBlur() {
     // Prevent stuck movement keys when switching tabs or windows
     this.keys.clear();
+    this._pointerOnStationWidget = false;
+    this.stations.setInteractHeld(false);
   }
 
   _loop(timestamp) {
@@ -239,6 +258,13 @@ class Game {
     this.player.update(dt, input, this.ocean);
     this.obstacles.update(dt, this.player);
     this.gates.update(dt, this.player);
+    this.stations.setInteractHeld(
+      this.stations.interactHeld || this.isKeyPressed("KeyE")
+    );
+    if (!this.isKeyPressed("KeyE") && !this._pointerOnStationWidget) {
+      this.stations.setInteractHeld(false);
+    }
+    this.stations.update(dt, this.player);
     this.track.update(dt, this.player);
     this.camera.follow(this.player, dt);
   }
@@ -257,6 +283,7 @@ class Game {
       this.track.render(c, this.elapsedTime, this.player);
       this.obstacles.render(c, this.elapsedTime);
       this.gates.render(c, this.elapsedTime);
+      this.stations.renderWorld(c, this.elapsedTime);
       this.player.render(c);
     });
     ctx.restore();
@@ -265,7 +292,10 @@ class Game {
     this.ocean.renderScreenAtmosphere(ctx, width, height);
 
     // Screen-space race HUD (lap, checkpoints, timer & announcements)
-    this.track.renderHUD(ctx, width);
+    this.track.renderHUD(ctx, width, this.stations.getCalibratedCount(), this.stations.stations.length);
+
+    // Interactive barometric tube widget & calibration toast
+    this.stations.renderHUD(ctx, width, height);
 
     // Subtle frosted corner badges for live telemetry (non-intrusive)
     ctx.save();

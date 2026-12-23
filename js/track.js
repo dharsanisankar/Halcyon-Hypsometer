@@ -441,7 +441,7 @@ class RaceTrack {
   /**
    * Draws clean screen-space race HUD (lap, checkpoints, timer, banners).
    */
-  renderHUD(ctx, viewWidth) {
+  renderHUD(ctx, viewWidth, stationsDone = 0, stationsTotal = 0) {
     ctx.save();
     ctx.font = "600 13px ui-monospace, SFMono-Regular, Menlo, monospace";
     ctx.textBaseline = "middle";
@@ -454,7 +454,8 @@ class RaceTrack {
           : this.nextCheckpoint - 1;
 
     const bestText = this.bestLapTime !== null ? `  ·  Best ${this.formatTime(this.bestLapTime)}` : "";
-    const hudText = `Lap ${this.lap}/${this.totalLaps}  ·  CP ${cpPassed}/${this.checkpoints.length}  ·  ${this.formatTime(this.raceTime)}${bestText}`;
+    const stText = stationsTotal > 0 ? `  ·  Baro ${stationsDone}/${stationsTotal}` : "";
+    const hudText = `Lap ${this.lap}/${this.totalLaps}  ·  CP ${cpPassed}/${this.checkpoints.length}${stText}  ·  ${this.formatTime(this.raceTime)}${bestText}`;
     const w = ctx.measureText(hudText).width + 26;
     const x = (viewWidth - w) / 2;
 
