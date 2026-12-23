@@ -18,6 +18,8 @@ class Game {
     this.height = config.HEIGHT;
     this.state = config.STATES.READY;
 
+    this.ocean = new OceanEnvironment(this.width, this.height, config);
+
     this.keys = new Set();
     this.rafId = null;
     this.lastTimestamp = 0;
@@ -29,6 +31,7 @@ class Game {
     this._handleKeyDown = this._handleKeyDown.bind(this);
     this._handleKeyUp = this._handleKeyUp.bind(this);
     this._handleResize = this._handleResize.bind(this);
+    this._handlePointerDown = this._handlePointerDown.bind(this);
     this._loop = this._loop.bind(this);
   }
 
@@ -37,8 +40,10 @@ class Game {
     window.addEventListener("keydown", this._handleKeyDown);
     window.addEventListener("keyup", this._handleKeyUp);
     window.addEventListener("resize", this._handleResize);
+    this.canvas.addEventListener("pointerdown", this._handlePointerDown);
 
-    this.setState(this.config.STATES.READY);
+    // Start immediately so the living ocean environment animates on load
+    this.setState(this.config.STATES.RUNNING);
     this.lastTimestamp = performance.now();
     this.render();
     this.rafId = requestAnimationFrame(this._loop);
@@ -53,6 +58,7 @@ class Game {
     window.removeEventListener("keydown", this._handleKeyDown);
     window.removeEventListener("keyup", this._handleKeyUp);
     window.removeEventListener("resize", this._handleResize);
+    this.canvas.removeEventListener("pointerdown", this._handlePointerDown);
   }
 
   resize() {
@@ -90,10 +96,22 @@ class Game {
     }
   }
 
+  cycleTideMode() {
+    const modes = this.config.TIDE_MODES;
+    const idx = modes.indexOf(this.ocean.tideMode);
+    const next = modes[(idx + 1) % modes.length];
+    this.ocean.setTideMode(next);
+    if (typeof this.hooks.onTideChange === "function") {
+      this.hooks.onTideChange(next);
+    }
+    this.render();
+  }
+
   reset() {
     this.elapsedTime = 0;
     this.keys.clear();
-    this.setState(this.config.STATES.READY);
+    this.ocean.reset();
+    this.setState(this.config.STATES.RUNNING);
     this.render();
   }
 
@@ -103,6 +121,13 @@ class Game {
 
   _handleResize() {
     this.resize();
+  }
+
+  _handlePointerDown(event) {
+    const rect = this.canvas.getBoundingClientRect();
+    const x = ((event.clientX - rect.left) / rect.width) * this.width;
+    const y = ((event.clientY - rect.top) / rect.height) * this.height;
+    this.ocean.addRipple(x, y);
   }
 
   _handleKeyDown(event) {
@@ -116,6 +141,11 @@ class Game {
 
     if (event.code === "KeyR" && !event.repeat) {
       this.reset();
+      return;
+    }
+
+    if (event.code === "KeyT" && !event.repeat) {
+      this.cycleTideMode();
       return;
     }
 
@@ -161,95 +191,69 @@ class Game {
 
   update(dt) {
     this.elapsedTime += dt;
-    // Add game entity updates, physics, and collision logic here.
+    this.ocean.update(dt);
   }
 
   render() {
-    const { ctx, width, height, config } = this;
-    const { COLORS, STATES } = config;
+    const { ctx, width, height } = this;
 
-    // Background
-    ctx.fillStyle = COLORS.BACKGROUND;
-    ctx.fillRect(0, 0, width, height);
+    // Draw the full coastal ocean scene
+    this.ocean.render(ctx);
 
-    // Reference grid
-    this._drawGrid(ctx, width, height, config.GRID_SIZE, COLORS.GRID);
-
-    // Status accent color
-    let accentColor = COLORS.ACCENT;
-    let headline = "Canvas Initialized";
-    let subtitle = "Press Start, Enter, or Space to begin the loop";
-
-    if (this.state === STATES.RUNNING) {
-      accentColor = COLORS.RUNNING;
-      headline = "Game Running";
-      subtitle = "Update & render your game entities inside Game.update() and Game.render()";
-    } else if (this.state === STATES.PAUSED) {
-      accentColor = COLORS.PAUSED;
-      headline = "Paused";
-      subtitle = "Press Resume, Enter, or Space to continue";
-    }
-
-    // Center indicator ring
-    const centerX = width / 2;
-    const centerY = height / 2 - 20;
-    const pulse = this.state === STATES.RUNNING ? Math.sin(this.elapsedTime * 4) * 5 : 0;
-
+    // Subtle frosted corner badges for live telemetry (non-intrusive)
     ctx.save();
-    ctx.beginPath();
-    ctx.arc(centerX, centerY, 28 + pulse, 0, Math.PI * 2);
-    ctx.strokeStyle = accentColor;
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.arc(centerX, centerY, 6, 0, Math.PI * 2);
-    ctx.fillStyle = accentColor;
-    ctx.fill();
-    ctx.restore();
-
-    // Center text
-    ctx.textAlign = "center";
+    ctx.font = "500 12px ui-monospace, SFMono-Regular, Menlo, monospace";
     ctx.textBaseline = "middle";
 
-    ctx.fillStyle = COLORS.TEXT;
-    ctx.font = "700 24px system-ui, -apple-system, sans-serif";
-    ctx.fillText(headline, centerX, centerY + 58);
-
-    ctx.fillStyle = COLORS.MUTED;
-    ctx.font = "400 14px system-ui, -apple-system, sans-serif";
-    ctx.fillText(subtitle, centerX, centerY + 86);
-
-    // Top HUD debug telemetry
+    // Bottom-left Tide indicator pill
+    const tideText = `Tide: ${this.ocean.getTideLabel()} (${this.ocean.tideMode})`;
+    const tideW = ctx.measureText(tideText).width + 20;
+    ctx.fillStyle = "rgba(5, 28, 44, 0.52)";
+    this._roundRect(ctx, 14, height - 38, tideW, 24, 999);
+    ctx.fill();
+    ctx.fillStyle = "#e0f7fa";
     ctx.textAlign = "left";
-    ctx.textBaseline = "top";
-    ctx.fillStyle = COLORS.MUTED;
-    ctx.font = "500 12px ui-monospace, SFMono-Regular, Menlo, monospace";
-    ctx.fillText(`Canvas: ${width}×${height}`, 16, 14);
-    ctx.fillText(`Time: ${this.elapsedTime.toFixed(1)}s`, 16, 32);
+    ctx.fillText(tideText, 24, height - 26);
 
+    // Bottom-right FPS pill
+    const fpsText = `${this.fps || "--"} FPS`;
+    const fpsW = ctx.measureText(fpsText).width + 20;
+    ctx.fillStyle = "rgba(5, 28, 44, 0.52)";
+    this._roundRect(ctx, width - fpsW - 14, height - 38, fpsW, 24, 999);
+    ctx.fill();
+    ctx.fillStyle = "#e0f7fa";
     ctx.textAlign = "right";
-    ctx.fillText(`FPS: ${this.fps || "--"}`, width - 16, 14);
-    ctx.fillText(`State: ${this.state.toUpperCase()}`, width - 16, 32);
+    ctx.fillText(fpsText, width - 24, height - 26);
+
+    // Paused indicator overlay
+    if (this.state === this.config.STATES.PAUSED) {
+      ctx.fillStyle = "rgba(4, 20, 34, 0.4)";
+      ctx.fillRect(0, 0, width, height);
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "700 28px system-ui, -apple-system, sans-serif";
+      ctx.fillText("Paused", width / 2, height / 2 - 8);
+
+      ctx.fillStyle = "#d8eef5";
+      ctx.font = "400 14px system-ui, -apple-system, sans-serif";
+      ctx.fillText("Press Resume, Enter, or Space to continue", width / 2, height / 2 + 20);
+    }
+
+    ctx.restore();
   }
 
-  _drawGrid(ctx, width, height, size, color) {
-    ctx.save();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 1;
+  _roundRect(ctx, x, y, w, h, r) {
     ctx.beginPath();
-
-    for (let x = size; x < width; x += size) {
-      ctx.moveTo(x + 0.5, 0);
-      ctx.lineTo(x + 0.5, height);
-    }
-
-    for (let y = size; y < height; y += size) {
-      ctx.moveTo(0, y + 0.5);
-      ctx.lineTo(width, y + 0.5);
-    }
-
-    ctx.stroke();
-    ctx.restore();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
   }
 }

@@ -3,35 +3,37 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>2D Game</title>
+  <title>2D Coastal Cove & Tide Pools</title>
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
   <main class="game-shell">
     <header class="game-header">
       <div class="game-title-group">
-        <h1>2D Game</h1>
-        <span id="gameStatus" class="status-badge" data-state="ready">Ready</span>
+        <h1>Coastal Cove &amp; Tide Pools</h1>
+        <span id="gameStatus" class="status-badge" data-state="running">Running</span>
       </div>
       <div class="game-controls">
-        <button id="toggleBtn" type="button">Start</button>
+        <button id="tideBtn" type="button">Tide: Auto</button>
+        <button id="toggleBtn" type="button">Pause</button>
         <button id="resetBtn" type="button">Reset</button>
       </div>
     </header>
 
-    <section class="canvas-wrapper" aria-label="Game area">
-      <canvas id="gameCanvas" width="800" height="500">
+    <section class="canvas-wrapper" aria-label="2D ocean environment canvas">
+      <canvas id="gameCanvas" width="960" height="560">
         Your browser does not support the HTML5 canvas element.
       </canvas>
     </section>
 
     <footer class="game-footer">
-      <span>Press <kbd>Enter</kbd> or <kbd>Space</kbd> to start/pause</span>
-      <span>Press <kbd>R</kbd> to reset</span>
+      <span>Click water or tide pools to create ripples</span>
+      <span><kbd>Space</kbd> pause/resume · <kbd>T</kbd> tide · <kbd>R</kbd> reset</span>
     </footer>
   </main>
 
   <script src="js/config.js" defer></script>
+  <script src="js/ocean.js" defer></script>
   <script src="js/game.js" defer></script>
   <script src="js/main.js" defer></script>
 </body>
