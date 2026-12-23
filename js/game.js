@@ -20,6 +20,7 @@ class Game {
 
     this.ocean = new OceanEnvironment(this.width, this.height, config);
     this.track = new RaceTrack(this.ocean, config);
+    this.gates = new MovingGateManager(this.ocean, this.track);
     this.obstacles = new ObstacleManager(this.ocean);
     const spawn = this.track.getSpawnPoint();
     this.player = new PlayerBoat(spawn.x, spawn.y, spawn.angle);
@@ -127,6 +128,7 @@ class Game {
     this.keys.clear();
     this.ocean.reset();
     this.track.reset();
+    this.gates.reset();
     this.obstacles.reset();
     this.player.reset();
     this.camera.snapTo(this.player);
@@ -236,6 +238,7 @@ class Game {
     };
     this.player.update(dt, input, this.ocean);
     this.obstacles.update(dt, this.player);
+    this.gates.update(dt, this.player);
     this.track.update(dt, this.player);
     this.camera.follow(this.player, dt);
   }
@@ -253,6 +256,7 @@ class Game {
     this.ocean.render(ctx, (c) => {
       this.track.render(c, this.elapsedTime, this.player);
       this.obstacles.render(c, this.elapsedTime);
+      this.gates.render(c, this.elapsedTime);
       this.player.render(c);
     });
     ctx.restore();
