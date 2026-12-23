@@ -20,6 +20,7 @@ class Game {
 
     this.ocean = new OceanEnvironment(this.width, this.height, config);
     this.track = new RaceTrack(this.ocean, config);
+    this.obstacles = new ObstacleManager(this.ocean);
     const spawn = this.track.getSpawnPoint();
     this.player = new PlayerBoat(spawn.x, spawn.y, spawn.angle);
     this.camera = new Camera(
@@ -126,6 +127,7 @@ class Game {
     this.keys.clear();
     this.ocean.reset();
     this.track.reset();
+    this.obstacles.reset();
     this.player.reset();
     this.camera.snapTo(this.player);
     this.setState(this.config.STATES.RUNNING);
@@ -233,6 +235,7 @@ class Game {
       boost: this.isKeyPressed("ShiftLeft") || this.isKeyPressed("ShiftRight"),
     };
     this.player.update(dt, input, this.ocean);
+    this.obstacles.update(dt, this.player);
     this.track.update(dt, this.player);
     this.camera.follow(this.player, dt);
   }
@@ -249,6 +252,7 @@ class Game {
     this.camera.apply(ctx);
     this.ocean.render(ctx, (c) => {
       this.track.render(c, this.elapsedTime, this.player);
+      this.obstacles.render(c, this.elapsedTime);
       this.player.render(c);
     });
     ctx.restore();
